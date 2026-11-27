@@ -100,7 +100,10 @@ void ECGoodizerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
 
             // Amount is a true parallel mix: zero is bit-transparent, full is maximum character.
             const float mixed = dry + (processed - dry) * amount;
-            samples[n] = std::tanh(mixed * (1.0f + 0.18f * amount)) / (1.0f + 0.08f * amount);
+            const float safetyLimited = std::tanh(mixed * (1.0f + 0.18f * amount))
+                                      / (1.0f + 0.08f * amount);
+            // Preserve a true dry bypass at zero; blend the safety stage in with Amount.
+            samples[n] = dry + (safetyLimited - dry) * amount;
         }
     }
 }
