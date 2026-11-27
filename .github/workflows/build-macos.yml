@@ -5,19 +5,47 @@ on:
   push:
     branches: [ main ]
 
+concurrency:
+  group: ec-goodizer-macos-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
+    name: Build EC Goodizer (AU + VST3)
     runs-on: macos-14
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
       - name: Install CMake
         run: brew install cmake
-      - name: Configure
-        run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
-      - name: Build AU and VST3
+
+      - name: Configure JUCE project
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          -DJUCE_BUILD_EXAMPLES=OFF
+          -DJUCE_BUILD_EXTRAS=OFF
+
+      - name: Compile AU and VST3
         run: cmake --build build --config Release --parallel 3
-      - name: Upload plugin artifacts
+
+      - name: Verify plugin bundles
+        run: |
+          test -d "build/ECGoodizer_artefacts/Release/AU/EC Goodizer.component"
+          test -d "build/ECGoodizer_artefacts/Release/VST3/EC Goodizer.vst3"
+
+      - name: Upload AU and VST3
         uses: actions/upload-artifact@v4
         with:
           name: EC-Goodizer-macOS-AU-VST3
-          path: build/ECGoodizer_artefacts/Release/
+          path: |
+            build/ECGoodizer_artefacts/Release/AU/EC Goodizer.component
+            build/ECGoodizer_artefacts/Release/VST3/EC Goodizer.vst3
+          if-no-files-found: error
+          compression-level: 6
