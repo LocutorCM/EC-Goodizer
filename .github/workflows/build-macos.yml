@@ -1,0 +1,23 @@
+name: Build macOS AU and VST3
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CMake
+        run: brew install cmake
+      - name: Configure
+        run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
+      - name: Build AU and VST3
+        run: cmake --build build --config Release --parallel 3
+      - name: Upload plugin artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: EC-Goodizer-macOS-AU-VST3
+          path: build/ECGoodizer_artefacts/Release/
