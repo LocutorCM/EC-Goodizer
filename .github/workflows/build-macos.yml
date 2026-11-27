@@ -29,6 +29,7 @@ jobs:
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
           -DJUCE_BUILD_EXAMPLES=OFF
           -DJUCE_BUILD_EXTRAS=OFF
 
@@ -39,6 +40,12 @@ jobs:
         run: |
           test -d "build/ECGoodizer_artefacts/Release/AU/EC Goodizer.component"
           test -d "build/ECGoodizer_artefacts/Release/VST3/EC Goodizer.vst3"
+          AU_ARCHS=$(lipo -archs "build/ECGoodizer_artefacts/Release/AU/EC Goodizer.component/Contents/MacOS/EC Goodizer")
+          VST3_ARCHS=$(lipo -archs "build/ECGoodizer_artefacts/Release/VST3/EC Goodizer.vst3/Contents/MacOS/EC Goodizer")
+          echo "AU architectures: $AU_ARCHS"
+          echo "VST3 architectures: $VST3_ARCHS"
+          [[ "$AU_ARCHS" == *arm64* && "$AU_ARCHS" == *x86_64* ]]
+          [[ "$VST3_ARCHS" == *arm64* && "$VST3_ARCHS" == *x86_64* ]]
 
       - name: Upload AU and VST3
         uses: actions/upload-artifact@v4
