@@ -39,16 +39,15 @@ void ECGoodizerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     const int mode = juce::jlimit(0, 3, (int) parameters.getRawParameterValue("MODE")->load());
     const float amount = parameters.getRawParameterValue("AMOUNT")->load();
 
-    // Four original tonal profiles: distinct multiband drive, compression and spectral balance.
-    const float drive[4] = { 1.35f, 1.60f, 1.85f, 2.10f };
-    const float comp[4] = { 0.35f, 0.46f, 0.57f, 0.66f };
-    const float lowTrim[4] = { 1.02f, 0.98f, 0.92f, 0.88f };
-    const float highLift[4] = { 1.02f, 1.06f, 1.12f, 1.18f };
-
+    // Four increasingly assertive analogue-inspired profiles.
+    const float drive[4] = { 2.05f, 2.65f, 3.35f, 4.25f };
+    const float comp[4] = { 0.48f, 0.58f, 0.68f, 0.76f };
+    const float lowTrim[4] = { 1.04f, 1.02f, 0.98f, 0.94f };
+    const float highLift[4] = { 1.04f, 1.09f, 1.15f, 1.20f };
     const float cLow = 1.0f - std::exp(-2.0f * juce::MathConstants<float>::pi * 180.0f / (float) sampleRate);
     const float cMid = 1.0f - std::exp(-2.0f * juce::MathConstants<float>::pi * 4200.0f / (float) sampleRate);
-    const float attack = 1.0f - std::exp(-1.0f / (0.010f * (float) sampleRate));
-    const float release = 1.0f - std::exp(-1.0f / (0.100f * (float) sampleRate));
+    const float attack = 1.0f - std::exp(-1.0f / (0.004f * (float) sampleRate));
+    const float release = 1.0f - std::exp(-1.0f / (0.085f * (float) sampleRate));
 
     for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
     {
@@ -72,19 +71,27 @@ void ECGoodizerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                 const float coefficient = level > *env ? attack : release;
                 *env += coefficient * (level - *env);
 
-                const float threshold = b == 0 ? 0.18f : (b == 1 ? 0.13f : 0.095f);
+                const float threshold = b == 0 ? 0.15f : (b == 1 ? 0.105f : 0.075f);
                 const float compressed = *env > threshold
                     ? threshold + (*env - threshold) * (1.0f - comp[mode]) : *env;
-                const float gain = *env > 1.0e-7f ? juce::jlimit(0.55f, 1.0f, compressed / *env) : 1.0f;
+                const float gain = *env > 1.0e-7f
+                    ? juce::jlimit(0.38f, 1.0f, compressed / *env) : 1.0f;
+
                 float shaped = bands[b] * gain;
-                const float bandDrive = drive[mode] * (b == 0 ? 0.92f : (b == 2 ? 1.10f : 1.0f));
-                const float norm = std::tanh(bandDrive);
-                shaped = std::tanh(shaped * (1.0f + amount * (bandDrive - 1.0f))) / norm;
+                const float bandFactor = b == 0 ? 0.92f : (b == 2 ? 1.16f : 1.0f);
+                const float stageDrive = drive[mode] * bandFactor;
+                const float dynamicDrive = 1.0f + amount * (stageDrive * 1.65f - 1.0f);
+                const float normaliser = std::tanh(dynamicDrive * 0.72f);
+                shaped = std::tanh(shaped * dynamicDrive * 0.72f) / juce::jmax(0.001f, normaliser);
                 shaped *= (b == 0 ? lowTrim[mode] : (b == 2 ? highLift[mode] : 1.0f));
                 wet += shaped;
             }
 
-            const float processed = wet * (1.0f + amount * 0.10f);
+            // A second, progressively driven saturation stage adds density without a large level jump.
+            const float secondDrive = 1.0f + amount * (0.65f + 0.55f * (float) mode);
+            const float dense = std::tanh(wet * secondDrive) / juce::jmax(0.001f, std::tanh(secondDrive));
+            const float parallel = wet * (0.16f + 0.08f * amount);
+            const float processed = dense * (0.92f - 0.08f * amount) + parallel;
             x[n] = dry + (processed - dry) * amount;
         }
     }
