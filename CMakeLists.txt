@@ -31,6 +31,9 @@ target_sources(ECGoodizer PRIVATE
     Source/PluginEditor.cpp
     Source/PluginEditor.h
 )
+
+# Generate JuceHeader.h for source files that include it.
+juce_generate_juce_header(ECGoodizer)
 target_compile_definitions(ECGoodizer PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(ECGoodizer PRIVATE
     juce::juce_audio_utils
