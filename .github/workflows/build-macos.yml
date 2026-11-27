@@ -11,8 +11,8 @@ concurrency:
 
 jobs:
   build:
-    name: Build EC Goodizer (AU + VST3)
-    runs-on: macos-14
+    name: Build EC Goodizer on macOS 15 (AU + VST3)
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - name: Checkout source
