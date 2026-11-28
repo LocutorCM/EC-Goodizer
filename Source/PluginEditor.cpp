@@ -99,6 +99,8 @@ ECGoodizerAudioProcessorEditor::ECGoodizerAudioProcessorEditor(ECGoodizerAudioPr
                                juce::MathConstants<float>::pi * 2.75f, true);
     amount.setLookAndFeel(&customLookAndFeel);
     addAndMakeVisible(amount);
+    amountAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+        processor.parameters, "AMOUNT", amount);
 
     amountText.setJustificationType(juce::Justification::centred);
     amountText.setColour(juce::Label::textColourId, juce::Colours::white);
@@ -160,9 +162,6 @@ void ECGoodizerAudioProcessorEditor::paint(juce::Graphics& g)
     g.drawFittedText("SELECT CHARACTER", 0, 91, getWidth(), 16, juce::Justification::centred, 1);
     g.setColour(cyan.withAlpha(0.35f));
     g.drawLine(54.0f, 116.0f, (float)getWidth() - 54.0f, 116.0f, 1.0f);
-    g.setColour(juce::Colour(0xff7f9bb7));
-    g.setFont(juce::Font(10.0f, juce::Font::medium));
-    g.drawFittedText("A  /  B", 0, 174, getWidth(), 14, juce::Justification::centred, 1);
 
     g.setColour(juce::Colour(0xff6d8ca9));
     g.setFont(juce::Font(10.5f, juce::Font::bold));
@@ -177,9 +176,9 @@ void ECGoodizerAudioProcessorEditor::resized()
     const int gap = 22;
     const int total = buttonWidth * 2 + gap;
     const int left = (getWidth() - total) / 2;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 2; ++i)
         modes[i].setBounds(left + i * (buttonWidth + gap), 119, buttonWidth, 52);
 
-    amount.setBounds(getWidth() / 2 - 174, 160, 348, 312);
+    amount.setBounds(getWidth() / 2 - 174, 174, 348, 290);
     amountText.setBounds(getWidth() / 2 - 72, 298, 144, 52);
 }
