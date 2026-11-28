@@ -15,6 +15,9 @@ class ECGoodizerModeButton : public juce::TextButton
 public:
     explicit ECGoodizerModeButton(const juce::String& text) : juce::TextButton(text) {}
     void paintButton(juce::Graphics&, bool isMouseOverButton, bool isButtonDown) override;
+    void setAccentColour(juce::Colour colour) { accentColour = colour; repaint(); }
+private:
+    juce::Colour accentColour { 0xff36cfff };
 };
 
 class ECGoodizerAudioProcessorEditor : public juce::AudioProcessorEditor
@@ -30,8 +33,7 @@ private:
     ECGoodizerLookAndFeel customLookAndFeel;
     juce::Slider amount;
     juce::Label amountText;
-    ECGoodizerModeButton modes[4] { ECGoodizerModeButton("A"), ECGoodizerModeButton("B"),
-                                    ECGoodizerModeButton("C"), ECGoodizerModeButton("D") };
+    ECGoodizerModeButton modes[2] { ECGoodizerModeButton("A"), ECGoodizerModeButton("B") };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> amountAttachment;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ECGoodizerAudioProcessorEditor)
 };
