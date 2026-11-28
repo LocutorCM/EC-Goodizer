@@ -40,25 +40,22 @@ void ECGoodizerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     const int mode = juce::jlimit(0, 1, (int) parameters.getRawParameterValue("MODE")->load());
     const float amount = juce::jlimit(0.0f, 1.0f, parameters.getRawParameterValue("AMOUNT")->load());
 
-    // Linear wet/dry scaling: 1% means 1% of the full effect, 100% means full effect.
-    // No perceptual boost at the bottom of the knob range.
-    const float intensity = amount;
+    // The dry path is never waveshaped, compressed or gain-reduced.
+    // Amount controls only the level of a separately generated harmonic layer.
+    if (amount <= 0.0f)
+        return;
 
-    // A preserves the established bold Goodizer tone. B is warmer with a smoother,
-    // more open high end and a little less low-mid emphasis.
-    const float drive[2]       = { 4.5f, 5.0f };
-    const float asymmetry[2]   = { 0.035f, 0.075f };
-    const float bandBlend[2]   = { 0.62f, 0.68f };
-    const float lowGain[2]     = { 1.10f, 1.02f };
-    const float midGain[2]     = { 1.08f, 1.12f };
-    const float highGain[2]    = { 1.10f, 1.22f };
+    const float drive[2] = { 2.35f, 2.75f };
+    const float asymmetry[2] = { 0.025f, 0.045f };
+    const float harmonicGain[2][3] = {
+        { 0.78f, 1.18f, 1.05f }, // A: balanced, forward harmonic density
+        { 0.62f, 1.12f, 1.32f }  // B: warmer body with a more open upper range
+    };
 
     const float sr = (float) sampleRate;
     const float cLow = 1.0f - std::exp(-2.0f * juce::MathConstants<float>::pi * 170.0f / sr);
     const float cMid = 1.0f - std::exp(-2.0f * juce::MathConstants<float>::pi * (mode == 0 ? 4200.0f : 5200.0f) / sr);
     const float cSibilance = 1.0f - std::exp(-2.0f * juce::MathConstants<float>::pi * 6200.0f / sr);
-    const float attack = 1.0f - std::exp(-1.0f / (0.0018f * sr));
-    const float release = 1.0f - std::exp(-1.0f / (0.075f * sr));
     const float deEssAttack = 1.0f - std::exp(-1.0f / (0.0012f * sr));
     const float deEssRelease = 1.0f - std::exp(-1.0f / (0.065f * sr));
 
@@ -70,17 +67,14 @@ void ECGoodizerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         for (int n = 0; n < buffer.getNumSamples(); ++n)
         {
             const float dry = samples[n];
-            if (intensity <= 0.0f)
-                continue;
 
-            // Complementary three-band split.
+            // Three complementary bands feed only the parallel exciter.
             s.low += cLow * (dry - s.low);
             s.mid += cMid * (dry - s.mid);
             const float bands[3] = { s.low, s.mid - s.low, dry - s.mid };
-            const float bandMakeup[3] = { lowGain[mode], midGain[mode], highGain[mode] };
 
-            // Dedicated 6.2 kHz sibilance detector. It dynamically tames sharp S/SH
-            // bursts without permanently dulling the whole top end.
+            // Detect sibilance on the upper band. This gain reduction is applied
+            // exclusively to generated harmonics; the original S/SH remains intact.
             s.sibilanceLowPass += cSibilance * (bands[2] - s.sibilanceLowPass);
             const float sibBand = bands[2] - s.sibilanceLowPass;
             const float sibMagnitude = std::abs(sibBand);
@@ -88,48 +82,30 @@ void ECGoodizerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                             * (sibMagnitude - s.envSibilance);
             const float sibThreshold = mode == 0 ? 0.035f : 0.040f;
             const float sibOver = juce::jmax(0.0f, s.envSibilance - sibThreshold);
-            const float deEssReduction = 1.0f - juce::jlimit(0.0f, 0.48f, sibOver * (mode == 0 ? 3.0f : 2.6f));
-            float wet = 0.0f;
+            const float deEssGain = 1.0f - juce::jlimit(0.0f, 0.55f,
+                                      sibOver * (mode == 0 ? 3.2f : 2.8f));
 
+            float harmonicLayer = 0.0f;
             for (int b = 0; b < 3; ++b)
             {
-                float* envelope = b == 0 ? &s.envLow : (b == 1 ? &s.envMid : &s.envHigh);
-                const float magnitude = std::abs(bands[b]);
-                *envelope += (magnitude > *envelope ? attack : release) * (magnitude - *envelope);
+                const float x = bands[b];
+                const float bandDrive = drive[mode] * (b == 0 ? 0.82f : (b == 2 ? 1.12f : 1.0f));
+                const float bias = asymmetry[mode] * (b == 2 ? 1.25f : 1.0f);
 
-                // Gentle density control prevents the extra harmonics from becoming uncontrolled peaks.
-                const float threshold = b == 0 ? 0.30f : (b == 1 ? 0.22f : 0.16f);
-                float reduction = 1.0f;
-                if (*envelope > threshold)
-                {
-                    const float compressed = threshold + (*envelope - threshold) * 0.58f;
-                    reduction = compressed / juce::jmax(*envelope, 1.0e-6f);
-                }
-                const float deEssGain = b == 2 ? deEssReduction : 1.0f;
-                const float input = bands[b] * reduction * deEssGain;
-                const float bandDrive = drive[mode] * (b == 0 ? 0.78f : (b == 2 ? 1.28f : 1.0f));
-
-                // Asymmetric two-stage waveshaping: even + odd harmonics.
-                const float bias = asymmetry[mode] * (b == 2 ? 1.35f : 1.0f);
-                const float stage1 = std::tanh(input * bandDrive + bias) - std::tanh(bias);
-                const float stage2 = std::tanh(stage1 * (1.55f + 0.35f * (float) mode));
-                const float normalized = stage2 / juce::jmax(0.20f, std::tanh(1.55f + 0.35f * (float) mode));
-                const float saturated = normalized * (0.78f + 0.12f * (float) mode);
-                const float bandWet = (input * (1.0f - bandBlend[mode]) + saturated * bandBlend[mode])
-                                    * bandMakeup[b];
-                wet += bandWet;
+                // Parallel harmonic exciter: normalize the waveshaper's fundamental,
+                // then subtract the input. The remainder is the newly generated
+                // harmonic content (even + odd), not a saturated replacement signal.
+                const float shaped = (std::tanh(x * bandDrive + bias) - std::tanh(bias))
+                                   / juce::jmax(0.5f, bandDrive);
+                const float harmonicOnly = shaped - x;
+                const float sibilanceControl = (b == 2 ? deEssGain : 1.0f);
+                harmonicLayer += harmonicOnly * harmonicGain[mode][b] * sibilanceControl;
             }
 
-            // A final nonlinear colour stage adds another layer of harmonics and density.
-            const float colourDrive = mode == 0 ? 2.2f : 2.7f;
-            const float colour = std::tanh(wet * colourDrive + asymmetry[mode] * 0.7f)
-                               - std::tanh(asymmetry[mode] * 0.7f);
-            const float colourNorm = colour / juce::jmax(0.25f, std::tanh(colourDrive));
-            const float processed = wet * 0.28f + colourNorm * 0.92f;
-
-            // Linear parallel blend: every percentage point adds the same proportion of wet signal.
-            const float output = dry + (processed - dry) * intensity;
-            samples[n] = output;
+            // Add the harmonic layer to the untouched dry signal. No compressor,
+            // limiter, final clipper or nonlinear stage is inserted on the dry path.
+            const float parallelLevel = amount * (mode == 0 ? 2.15f : 2.30f);
+            samples[n] = dry + harmonicLayer * parallelLevel;
         }
     }
 }
