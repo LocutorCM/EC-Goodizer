@@ -6,6 +6,7 @@ const juce::Colour background(0xff050b16);
 const juce::Colour panel(0xff0b1b30);
 const juce::Colour blue(0xff078cff);
 const juce::Colour cyan(0xff64e5ff);
+const juce::Colour warmGold(0xffffbd72);
 }
 
 void ECGoodizerLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
@@ -19,7 +20,9 @@ void ECGoodizerLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, in
     const float angle = startAngle + sliderPos * (endAngle - startAngle);
 
     // Metallic outer housing and subtle neon halo.
-    g.setColour(blue.withAlpha(0.07f + sliderPos * 0.25f));
+    g.setColour(cyan.withAlpha(0.025f + sliderPos * 0.12f));
+    g.fillEllipse(cx - radius - 25.0f, cy - radius - 25.0f, (radius + 25.0f) * 2.0f, (radius + 25.0f) * 2.0f);
+    g.setColour(blue.withAlpha(0.05f + sliderPos * 0.22f));
     g.fillEllipse(cx - radius - 18.0f, cy - radius - 18.0f, (radius + 18.0f) * 2.0f, (radius + 18.0f) * 2.0f);
     g.setColour(juce::Colour(0xff1a3552));
     g.fillEllipse(cx - radius - 8.0f, cy - radius - 8.0f, (radius + 8.0f) * 2.0f, (radius + 8.0f) * 2.0f);
@@ -37,9 +40,11 @@ void ECGoodizerLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, in
     juce::Path active;
     active.addCentredArc(cx, cy, ringRadius, ringRadius, 0.0f, startAngle,
                          startAngle + sliderPos * (endAngle - startAngle), true);
-    g.setColour(cyan.withAlpha(0.20f + 0.80f * sliderPos));
-    g.strokePath(active, juce::PathStrokeType(ringWidth + 5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour(blue.withAlpha(0.65f + 0.35f * sliderPos));
+    g.setColour(cyan.withAlpha(0.08f + 0.28f * sliderPos));
+    g.strokePath(active, juce::PathStrokeType(ringWidth + 12.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour(cyan.withAlpha(0.22f + 0.72f * sliderPos));
+    g.strokePath(active, juce::PathStrokeType(ringWidth + 4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour(cyan.withAlpha(0.78f + 0.22f * sliderPos));
     g.strokePath(active, juce::PathStrokeType(ringWidth, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
     // Large dark control face with radial metallic highlight.
@@ -63,7 +68,7 @@ void ECGoodizerModeButton::paintButton(juce::Graphics& g, bool over, bool down)
 {
     auto bounds = getLocalBounds().toFloat().reduced(2.0f);
     const bool active = getToggleState();
-    const auto glow = juce::Colour(0xff36cfff);
+    const auto glow = accentColour;
     g.setColour(active ? glow.withAlpha(0.18f) : juce::Colour(0xff0c1d31));
     g.fillRoundedRectangle(bounds.expanded(active ? 3.0f : 0.0f), 12.0f);
     g.setColour(active ? glow.withAlpha(0.95f) : juce::Colour(0xff28425d));
@@ -109,19 +114,20 @@ ECGoodizerAudioProcessorEditor::ECGoodizerAudioProcessorEditor(ECGoodizerAudioPr
     amount.onValueChange = updateValue;
     updateValue();
 
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 2; ++i)
     {
         auto& button = modes[i];
+        button.setAccentColour(i == 0 ? juce::Colour(0xff36cfff) : warmGold);
         button.setClickingTogglesState(true);
         button.setRadioGroupId(431);
         addAndMakeVisible(button);
         button.onClick = [this, i]
         {
-            processor.parameters.getParameter("MODE")->setValueNotifyingHost((float)i / 3.0f);
+            processor.parameters.getParameter("MODE")->setValueNotifyingHost((float)i);
             repaint();
         };
     }
-    const int currentMode = juce::jlimit(0, 3, (int)processor.parameters.getRawParameterValue("MODE")->load());
+    const int currentMode = juce::jlimit(0, 1, (int)processor.parameters.getRawParameterValue("MODE")->load());
     modes[currentMode].setToggleState(true, juce::dontSendNotification);
     amount.setValue(processor.parameters.getRawParameterValue("AMOUNT")->load(), juce::dontSendNotification);
 }
@@ -154,6 +160,9 @@ void ECGoodizerAudioProcessorEditor::paint(juce::Graphics& g)
     g.drawFittedText("SELECT CHARACTER", 0, 91, getWidth(), 16, juce::Justification::centred, 1);
     g.setColour(cyan.withAlpha(0.35f));
     g.drawLine(54.0f, 116.0f, (float)getWidth() - 54.0f, 116.0f, 1.0f);
+    g.setColour(juce::Colour(0xff7f9bb7));
+    g.setFont(juce::Font(10.0f, juce::Font::medium));
+    g.drawFittedText("A  /  B", 0, 174, getWidth(), 14, juce::Justification::centred, 1);
 
     g.setColour(juce::Colour(0xff6d8ca9));
     g.setFont(juce::Font(10.5f, juce::Font::bold));
@@ -164,13 +173,13 @@ void ECGoodizerAudioProcessorEditor::paint(juce::Graphics& g)
 
 void ECGoodizerAudioProcessorEditor::resized()
 {
-    const int buttonWidth = 104;
-    const int gap = 12;
-    const int total = buttonWidth * 4 + gap * 3;
+    const int buttonWidth = 142;
+    const int gap = 22;
+    const int total = buttonWidth * 2 + gap;
     const int left = (getWidth() - total) / 2;
     for (int i = 0; i < 4; ++i)
-        modes[i].setBounds(left + i * (buttonWidth + gap), 119, buttonWidth, 48);
+        modes[i].setBounds(left + i * (buttonWidth + gap), 119, buttonWidth, 52);
 
-    amount.setBounds(getWidth() / 2 - 166, 166, 332, 300);
+    amount.setBounds(getWidth() / 2 - 174, 160, 348, 312);
     amountText.setBounds(getWidth() / 2 - 72, 298, 144, 52);
 }
