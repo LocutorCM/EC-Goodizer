@@ -31,7 +31,7 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
 private:
-    struct BandState { float low = 0.0f, mid = 0.0f, envLow = 0.0f, envMid = 0.0f, envHigh = 0.0f; };
+    struct BandState { float low = 0.0f, mid = 0.0f, envLow = 0.0f, envMid = 0.0f, envHigh = 0.0f, sibilanceLowPass = 0.0f, envSibilance = 0.0f; };
     BandState state[2];
     double sampleRate = 44100.0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ECGoodizerAudioProcessor)
