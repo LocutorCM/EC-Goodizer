@@ -40,18 +40,23 @@ void ECGoodizerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     const int mode = juce::jlimit(0, 3, (int) parameters.getRawParameterValue("MODE")->load());
     const float amount = juce::jlimit(0.0f, 1.0f, parameters.getRawParameterValue("AMOUNT")->load());
 
-    // The four voicings use progressively more drive and different spectral emphasis.
-    const float drive[4]       = { 2.4f, 3.2f, 4.2f, 5.4f };
-    const float compRatio[4]   = { 0.38f, 0.48f, 0.60f, 0.70f };
-    const float lowGain[4]     = { 1.18f, 1.08f, 0.96f, 0.90f };
-    const float midGain[4]     = { 1.02f, 1.12f, 1.20f, 1.14f };
-    const float highGain[4]    = { 1.06f, 1.12f, 1.22f, 1.32f };
+    // A perceptual taper makes even the first 1% of knob travel audible.
+    // Zero remains a mathematically transparent bypass.
+    const float intensity = amount <= 0.0f ? 0.0f : std::pow(amount, 0.42f);
+
+    // Four increasingly aggressive voicings.
+    const float drive[4]       = { 4.5f, 6.5f, 9.0f, 13.0f };
+    const float asymmetry[4]   = { 0.035f, 0.055f, 0.080f, 0.105f };
+    const float bandBlend[4]   = { 0.62f, 0.70f, 0.78f, 0.84f };
+    const float lowGain[4]     = { 1.10f, 1.06f, 0.98f, 0.94f };
+    const float midGain[4]     = { 1.08f, 1.16f, 1.22f, 1.18f };
+    const float highGain[4]    = { 1.10f, 1.18f, 1.28f, 1.38f };
 
     const float sr = (float) sampleRate;
-    const float cLow = 1.0f - std::exp(-2.0f * juce::MathConstants<float>::pi * 150.0f / sr);
-    const float cMid = 1.0f - std::exp(-2.0f * juce::MathConstants<float>::pi * 3800.0f / sr);
-    const float attack = 1.0f - std::exp(-1.0f / (0.0035f * sr));
-    const float release = 1.0f - std::exp(-1.0f / (0.095f * sr));
+    const float cLow = 1.0f - std::exp(-2.0f * juce::MathConstants<float>::pi * 170.0f / sr);
+    const float cMid = 1.0f - std::exp(-2.0f * juce::MathConstants<float>::pi * 4200.0f / sr);
+    const float attack = 1.0f - std::exp(-1.0f / (0.0018f * sr));
+    const float release = 1.0f - std::exp(-1.0f / (0.075f * sr));
 
     for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
     {
@@ -61,8 +66,10 @@ void ECGoodizerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         for (int n = 0; n < buffer.getNumSamples(); ++n)
         {
             const float dry = samples[n];
+            if (intensity <= 0.0f)
+                continue;
 
-            // Complementary three-band split; low + mid + high reconstructs the input.
+            // Complementary three-band split.
             s.low += cLow * (dry - s.low);
             s.mid += cMid * (dry - s.mid);
             const float bands[3] = { s.low, s.mid - s.low, dry - s.mid };
@@ -75,35 +82,38 @@ void ECGoodizerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                 const float magnitude = std::abs(bands[b]);
                 *envelope += (magnitude > *envelope ? attack : release) * (magnitude - *envelope);
 
-                // Independent band compression with a lower threshold for the upper bands.
-                const float threshold = b == 0 ? 0.22f : (b == 1 ? 0.15f : 0.105f);
+                // Gentle density control prevents the extra harmonics from becoming uncontrolled peaks.
+                const float threshold = b == 0 ? 0.30f : (b == 1 ? 0.22f : 0.16f);
                 float reduction = 1.0f;
                 if (*envelope > threshold)
                 {
-                    const float compressed = threshold + (*envelope - threshold) * compRatio[mode];
+                    const float compressed = threshold + (*envelope - threshold) * 0.58f;
                     reduction = compressed / juce::jmax(*envelope, 1.0e-6f);
                 }
-                const float controlled = bands[b] * reduction;
+                const float input = bands[b] * reduction;
+                const float bandDrive = drive[mode] * (b == 0 ? 0.78f : (b == 2 ? 1.28f : 1.0f));
 
-                // Two-stage soft clipping generates audible harmonics while retaining body.
-                const float bandDrive = 1.0f + amount * (drive[mode] * (b == 0 ? 0.82f : (b == 2 ? 1.18f : 1.0f)) - 1.0f);
-                const float saturated = std::tanh(controlled * bandDrive) / juce::jmax(1.0f, bandDrive * 0.72f);
-                const float parallel = controlled * 0.24f;
-                const float bandWet = (saturated * 0.82f + parallel) * bandMakeup[b];
+                // Asymmetric two-stage waveshaping: even + odd harmonics.
+                const float bias = asymmetry[mode] * (b == 2 ? 1.35f : 1.0f);
+                const float stage1 = std::tanh(input * bandDrive + bias) - std::tanh(bias);
+                const float stage2 = std::tanh(stage1 * (1.55f + 0.35f * (float) mode));
+                const float normalized = stage2 / juce::jmax(0.20f, std::tanh(1.55f + 0.35f * (float) mode));
+                const float saturated = normalized * (0.78f + 0.12f * (float) mode);
+                const float bandWet = (input * (1.0f - bandBlend[mode]) + saturated * bandBlend[mode])
+                                    * bandMakeup[b];
                 wet += bandWet;
             }
 
-            // Final glue stage, with mode-dependent density and a safety ceiling.
-            const float glueDrive = 1.0f + amount * (1.1f + 0.55f * (float) mode);
-            const float glued = std::tanh(wet * glueDrive) / juce::jmax(0.75f, std::tanh(glueDrive) * 1.18f);
-            const float processed = glued * (1.0f + 0.28f * amount);
+            // A final nonlinear colour stage adds another layer of harmonics and density.
+            const float colourDrive = 2.2f + 2.0f * (float) mode;
+            const float colour = std::tanh(wet * colourDrive + asymmetry[mode] * 0.7f)
+                               - std::tanh(asymmetry[mode] * 0.7f);
+            const float colourNorm = colour / juce::jmax(0.25f, std::tanh(colourDrive));
+            const float processed = wet * 0.28f + colourNorm * 0.92f;
 
-            // Amount is a true parallel mix: zero is bit-transparent, full is maximum character.
-            const float mixed = dry + (processed - dry) * amount;
-            const float safetyLimited = std::tanh(mixed * (1.0f + 0.18f * amount))
-                                      / (1.0f + 0.08f * amount);
-            // Preserve a true dry bypass at zero; blend the safety stage in with Amount.
-            samples[n] = dry + (safetyLimited - dry) * amount;
+            // Parallel blend with perceptual Amount taper. At 1%, intensity is already ~14.5%.
+            const float output = dry + (processed - dry) * intensity;
+            samples[n] = output;
         }
     }
 }
